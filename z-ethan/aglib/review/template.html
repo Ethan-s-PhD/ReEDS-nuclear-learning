@@ -266,14 +266,19 @@ function actorV(run, actor, st) {
   const v = run.actors[k][C.const.rates.indexOf(st.rate)][C.actors.indexOf(actor)];
   return v == null ? 0 : v;
 }
+// φ options are [power share, gas share] pairs; the state keeps the power share, which is unique per pair
+const PHIS = () => C.const.phi.map(q => q[0]);
+const phiGas = p => { const q = C.const.phi.find(q => q[0] === p); return q ? q[1] : p; };
+const phiLabel = p => { const g = phiGas(p); return g === p ? String(p) : `sector: power ${p}, gas ${g}`; };
 function viewParts(run, st) {
   const k = keyFor(run, st); if (!k) return null;
   const b = C.const.bases.indexOf(st.basis);
-  const [v1m, tax, pi, fo] = run.vm[k][b];
+  const [v1m, tax, pi, fo, pig = 0] = run.vm[k][b];
   const hp = run.vh[st.horizon];
   const ghg = hp.ghg[b], hl = hp.health[b][C.const.health.indexOf(st.health)], scres = hp.scres[b];
   const dw = (st.mcpf - 1) * tax;
-  return { v1: v1m + dw + ghg + hl, v2: scres + dw + ghg + hl - fo - st.phi * pi, v1m, dw, ghg, hl, scres, fo, phipi: st.phi * pi, pi };
+  const phipi = st.phi * (pi - pig) + phiGas(st.phi) * pig;
+  return { v1: v1m + dw + ghg + hl, v2: scres + dw + ghg + hl - fo - phipi, v1m, dw, ghg, hl, scres, fo, phipi, pi };
 }
 function metricV(run, m, st) {
   if (m === "view1") return viewParts(run, st)?.v1;
@@ -341,7 +346,7 @@ const CTRL = {
   basis: { label: "Carbon value", opts: () => C.const.bases.map(b => [b, BASIS_LABEL(b)]) },
   health: { label: "Health model", opts: () => C.const.health.map(v => [v, HEALTH_LABEL(v)]) },
   mcpf: { label: "MCPF", opts: () => C.const.mcpf.map(m => [m, d3.format(".2f")(m)]), num: true },
-  phi: { label: "Foreign share φ", opts: () => C.const.phi.map(p => [p, String(p)]), num: true },
+  phi: { label: "Foreign share φ", opts: () => PHIS().map(p => [p, phiLabel(p)]), num: true },
   metric: { label: "Quantity", opts: METRICS },
   mkSet: { label: "Run set", opts: () => EXTRA.markets.sets.map(x => [x.id, x.label]) },
   mkMeasure: { label: "Quantity", opts: () => Object.entries(MMEAS).map(([k, m]) => [k, `${m.label} (${m.unit})`]) },
@@ -384,7 +389,7 @@ function variantText(st, keys) {
   if (keys.includes("basis")) p.push(`carbon value ${BASIS_LABEL(st.basis)}`);
   if (keys.includes("health")) p.push(`health model ${HEALTH_LABEL(st.health)}`);
   if (keys.includes("mcpf")) p.push(`MCPF ${st.mcpf}`);
-  if (keys.includes("phi")) p.push(`φ = ${st.phi}`);
+  if (keys.includes("phi")) p.push(`φ = ${phiLabel(st.phi)}`);
   return p.join("; ");
 }
 
@@ -643,6 +648,7 @@ const GLOSS = [
   ["ACP", "alternative compliance payment", "alternative compliance payments"],
   ["LSE", "load-serving entity", "load-serving entities"],
   ["MCPF", "marginal cost of public funds"],
+  ["VSL", "value of a statistical life"],
   ["SC-GHG", "social cost of greenhouse gases"],
   ["GHG", "greenhouse gas", "greenhouse gases"],
   ["CRF", "capital recovery factor"],
@@ -724,7 +730,7 @@ function glossPage(root) {
 
 /* ---------- pages ---------- */
 const PAGES = [
-  { id: "overview", group: "Start", title: "Overview", d: "Status, closure, how to read", render: pOverview },
+  { id: "overview", group: "Start", title: "Overview", d: "Start here: bottom line, status, reading path", render: pOverview },
   { id: "methods-runs", group: "Methods", title: "Runs and pairings", d: "Which runs, which baselines", render: pMethodsRuns },
   { id: "methods-ledger", group: "Methods", title: "The ledger", d: "Actors, entries, conventions", render: pMethodsLedger },
   { id: "methods-views", group: "Methods", title: "Views and checks", d: "Resident views, C1–C5, variants", render: pMethodsViews },
@@ -740,10 +746,12 @@ const PAGES = [
   { id: "cendiv", group: "Results", title: "Census divisions", d: "Where gains and losses fall", render: pCendiv, needsX: "cendiv" },
   { id: "retail", group: "Results", title: "Retail rates", d: "Stage 1, national and by division (A21)", render: pRetail, needsX: "retail" },
   { id: "run1", group: "Results", title: "RUN-1 to 2055", d: "SMR value and support when building continues (item 21)", render: pRun1, needsX: "run1" },
-  { id: "decisions", group: "Decide", title: "Decisions", d: "Open items and what they change", render: pDecisions },
+  { id: "combos", group: "Results", title: "Combinations", d: "Any mix of assumptions, swings, reasonable ranges (A24)", render: pCombos, needsX: "combos" },
+  { id: "decisions", group: "Decide", title: "Decisions", d: "Open items first, then the record of decided items", render: pDecisions },
   { id: "rps", group: "Decide", title: "RPS residual note", d: "Background to decision items 2–4", render: pRps },
   { id: "newruns", group: "Decide", title: "New runs: RUN-1 and RUN-3", d: "What each run is for, and why; RUN-2 dropped", render: pNewRuns },
   { id: "verify", group: "Decide", title: "Methods to verify", d: "How the CA share 0.42 was computed; the ReEDS retail-rate method", render: pVerify },
+  { id: "scope", group: "Write", title: "Outline reference", d: "Where each result could go: main text or SI", render: pScope },
   { id: "observations", group: "Reference", title: "Observation log", d: "Patterns as logged", render: pObservations },
   { id: "glossary", group: "Reference", title: "Glossary", d: "Every term of art", render: pGlossary },
 ];
@@ -810,26 +818,100 @@ function closureMax() {
   const c3 = Math.max(d3.max(C.c3, r => Math.abs(r.unexplained)), d3.max(C.c3_stage2, r => r.max_abs_unexplained));
   return { c1: d3.max([...s1, ...s2a]), c2: d3.max([...s1b, ...s2b]), c3 };
 }
+// Date of the last edit of this page's text. (core.json's "built" field is a fixed string in notebook 25, not the build date.)
+const PAGE_UPDATED = "2026-11-30";
+// "+32.7 (eia) to +585.9 (eo)": a value of the smallest and the largest target, in target order
+const ends = (f, fm = fmtS) => `${fm(f(TORDER[0]))} (${TORDER[0]}) to ${fm(f(TORDER[TORDER.length - 1]))} (${TORDER[TORDER.length - 1]})`;
 function pOverview(el) {
-  header(el, `H3 review · data built ${C.built}`, "Paper AG ledger review",
-    `This page shows the ledger of money and emissions for policy-driven SMR (small modular reactor) deployment in ReEDS. Each ledger row is the change for one actor between a policy run and a baseline run without SMR policy. The page covers stage 1 (the six P50 mandate runs) and stage 2 (${d3.sum(C.pair_totals, r => r.runs)} more runs). It reports numbers and methods only. The human authors choose the headline and any hypothesis after they review the results.`);
+  header(el, `Start here · page updated ${PAGE_UPDATED}`, "Paper AG ledger review",
+    `Paper AG asks what policy-driven deployment of SMRs (small modular reactors) does to consumers, markets and the environment in the US. It uses the ReEDS runs of paper 1. For each run with an SMR policy, the ledger lists who gains and who loses money, and how emissions change, against a run without that policy. The paper is descriptive: it reports values and their changes, and it tests no hypothesis (Ethan, 2026-11-16). This page holds the numbers, the methods and the decision record. The human authors choose the headline.`);
   const cm = closureMax();
   const pc = C.pair_totals;
+  const nDec = DECISIONS().length, nOpenDec = DECLOADED ? DECISIONS().filter(d => decOpen(d, DEC[d.id])).length : null;
+
+  // 1. bottom line first
+  el.append(h("div", { class: "panel" }, h("h2", {}, "In short"),
+    h("div", { class: "prose" }, h("ul", {},
+      h("li", { html: `<b>The analysis is built and checked.</b> The ledger closes for stage 1 (the six P50 mandate runs) and for all ${d3.sum(pc, r => r.runs)} stage-2 runs. The new runs (RUN-1, RUN-3, the stage-2b baselines and the P05 screening runs) have returned and are processed.` }),
+      h("li", { html: nOpenDec == null ? `<b>Decisions:</b> see <a href="#decisions">Decisions</a> for the open items.`
+        : `<b>${nDec - nOpenDec} of ${nDec} decision items are recorded.</b> ${nOpenDec ? `Open: ${DECISIONS().map((d, i) => decOpen(d, DEC[d.id]) ? "item " + (i + 1) : null).filter(Boolean).join(", ")}.` : "No item is open."} <a href="#decisions">Decisions →</a>` }),
+      h("li", { html: `<b>Dates:</b> items 5 and 24 settled by 2026-12-04; the draft goes to the PI and the coauthors before end of day 2026-12-22; submission by 2027-01-15. Ethan writes the main text. Claude builds the figures, the SI draft, the number checks and the methods reference list (<code>docs/references_paperAG.md</code>; every entry waits for Ethan to read it).` })))));
+
+  // 2. what the numbers show, stage 1, reference variant
+  const ref = { ...REF }, R = t => S1(t);
+  const others = t => C.actors.filter(a => a.startsWith("owners: ") && a !== "owners: SMR (new)").reduce((s, a) => s + actorV(R(t), a, ref), 0);
+  const A = (a) => t => actorV(R(t), a, ref), V = k => t => viewParts(R(t), ref)[k];
+  const rows = [
+    ["Electricity consumers (wholesale payments)", A("electricity consumers")],
+    ["Gas consumers outside the power sector", A("non-power gas consumers")],
+    ["Taxpayers (they pay the required support)", A("taxpayers")],
+    ["Owners of the new SMRs", A("owners: SMR (new)")],
+    ["Owners of all other plants", others],
+    ["Gas producers", A("gas producers")],
+    ["Environment: greenhouse-gas damages avoided", V("ghg")],
+    ["Environment: health damages avoided (NOx, SO2)", V("hl")],
+    ["View 1: consumers + taxpayers + environment", V("v1")],
+    ["View 2: all US residents", V("v2")],
+  ];
+  const sched = t => (C.schedules.find(s => s.schedule === t) || {}).fleet_target_2050_GW;
+  const res = h("div", { class: "panel" }, h("h2", {}, "What the ledger shows (stage 1, reference variant)"));
+  el.append(res);
+  res.append(table([{ h: "Change, policy run − baseline", k: "l" }, ...TORDER.map(t => ({ h: `${t} · ${d3.format(".0f")(sched(t))} GW`, k: t, num: true, f: fmtS, sign: true }))],
+    rows.map(([l, f]) => ({ l, ...Object.fromEntries(TORDER.map(t => [t, f(t)])) })),
+    { cap: `Each column is one SMR deployment target, labelled with its 2050 nuclear fleet; the targets run from the EIA high case (eia) to the 2025 executive order (eo). 2025 $B, present value (PV) to 2026: actors at 2.0%; environment and views at the rate of the carbon value (global EPA 2023, 2.0%). Reference variant: horizon A, lump support paid by taxpayers, free allowances, AP2 · ACS health model, MCPF 1, φ = 0. The two foreign actors and the network are on <a href="#stage1">Stage 1</a>. Source: notebook 21 through notebook 25.` }));
+  const bl = [
+    `<b>Electricity consumers gain</b> ${ends(A("electricity consumers"))}: their wholesale payments for energy, capacity and RPS credits fall.`,
+    `<b>Taxpayers pay</b> ${ends(A("taxpayers"))}, mostly the support that the mandate needs.`,
+    `<b>Owners of other plants and gas producers lose revenue:</b> other plants ${ends(others)}, gas producers ${ends(A("gas producers"))}.`,
+    `<b>Avoided greenhouse-gas damages</b> are ${ends(V("ghg"))}. They are most of View 1.`,
+    `<b>View 1</b> is ${ends(V("v1"))}. <b>View 2</b>, which starts from the real resource cost of the power system, is ${ends(V("v2"))}.`,
+  ];
+  const rt = EXTRA.retail;
+  if (rt) {
+    const d50 = t => rt.delta[t][rt.years.indexOf(2050)], rg = t => rt.pv[t]["2.0%"]?.retail;
+    bl.push(`<b>Retail rates go the other way.</b> The ReEDS retail-rate module gives a higher national rate in every mandate run: ${ends(d50, v => d3.format("+.2f")(v))} 2025 ¢/kWh in 2050. The consumers' retail gain is ${ends(rg)} (PV at 2.0%), against the wholesale gain above. The module charges the capital of every build, the SMRs included, to ratepayers, while the wholesale ledger puts the support on taxpayers. A21 makes no reconciliation between the two (<a href="#retail">Retail rates</a>).`);
+  } else loadExtra("retail").then(() => { if (CUR && CUR.id === "overview") rerender(); }).catch(() => {});
+  const hb = k => t => viewParts(R(t), { ...ref, horizon: "B" })[k] - viewParts(R(t), ref)[k];
+  bl.push(`<b>The horizon choice (item 5) moves these numbers most.</b> Horizon B instead of A raises View 1 by ${ends(hb("v1"))} and View 2 by ${ends(hb("v2"))}. The other open parts of item 5 (MCPF, foreign share, state allowances) move a view by ${d3.format(",.0f")(d3.max([{ mcpf: 1.25 }, { mcpf: 1.4 }, { phi: 0.067 }, { phi: 0.42 }, { phi: 0.16 }, { allowance_state: "auctioned" }, { allowance_state: "policy" }].flatMap(c => TORDER.flatMap(t => ["v1", "v2"].map(v => Math.abs(viewParts(R(t), { ...ref, ...c })[v] - viewParts(R(t), ref)[v]))))))} or less (<a href="#variants">Variant sensitivity</a>).`);
+  res.append(h("ul", { class: "vlist" }, bl.map(s => h("li", { html: s }))));
+  res.append(h("p", { class: "note" }, "These are descriptions of the reference variant, not findings chosen by the authors."));
+
+  // 3. reading path and recent changes
+  el.append(h("div", { class: "grid2" },
+    h("div", { class: "panel" }, h("h2", {}, "If you have been away: a reading path"),
+      h("ol", { class: "vlist" },
+        h("li", { html: `This page, then <a href="#methods-ledger">The ledger</a>: who the actors are and which payments link them.` }),
+        h("li", { html: `<a href="#stage1">Stage 1</a>: the winners-and-losers chart for each target.` }),
+        h("li", { html: `<a href="#variants">Variant sensitivity</a>: how far each accounting choice moves the two views.` }),
+        h("li", { html: `<a href="#decisions">Decisions</a>: the open item first; the recorded items are listed below it.` }),
+        h("li", { html: `<a href="#glossary">Glossary</a> for any term of art.` }))),
+    h("div", { class: "panel" }, h("h2", {}, "Changed since early November"),
+      h("ul", { class: "vlist" },
+        h("li", { html: `<b>Stage 2b</b> now compares each market condition with its own no-mandate run, so it measures the programme alone (A22, item 22).` }),
+        h("li", { html: `<b>RPS credits:</b> the price gap on credits traded between states goes to the selling generators (A23, item 23). A ReEDS double count of exported credits stays a named residual; the runs without it (RUN-3) are shown beside stage 1 (item 20).` }),
+        h("li", { html: `<b>New pages:</b> <a href="#retail">Retail rates</a> (A21) and <a href="#run1">RUN-1 to 2055</a> (descriptive, item 21).` }),
+        h("li", { html: `<b>Screening:</b> the P05 cost samples build no SMR without support, so the other 10 P05 baselines were not run (O36).` })))));
+
   el.append(h("div", { class: "grid2" },
     h("div", { class: "panel" }, h("h2", {}, "Where the analysis stands"),
       h("div", { class: "status-list" }, [
         ["Stage-1 ledger on the six P50 runs", "notebooks 20–21; reviewed at checkpoint H2", "done", "Done"],
         ["Baseline verification and band", "notebook 22; 19 of 19 baselines pass", "done", "Done"],
-        ["Stage-2 ledger", `notebook 24; ${d3.sum(pc, r => r.runs)} runs, ${d3.sum(pc, r => r.pairs)} pairs`, "done", "Done"],
+        ["Stage-2 ledger", `notebook 24; ${d3.sum(pc, r => r.runs)} runs, ${d3.sum(pc, r => r.pairs)} pairs; stage 2b against its condition baselines (A22)`, "done", "Done"],
         ["Census-division readouts", "notebook 26; 9 divisions; amendment A16 confirmed", "done", "Done"],
         ["Markets and technologies", "notebook 23; hourly value from notebook 20 §7 (amendment A17)", "done", "Done"],
-        ["Retail rates", `notebook 27 on the patched module, 7 runs; A21 confirmed 2026-11-13 (Decisions, item 18); results on <a href="#retail">Retail rates</a>`, "done", "Done"],
-        ["New runs: RUN-1, RUN-3 (no REC double count), stage-2b no-mandate runs, 2 P05 screening runs; RUN-2 dropped", `all 23 returned 2026-11-16 and pass the lab checks; RUN-3 processed (notebook 28, <a href="#rps">RPS residual note</a>); P05 screening: no SMR built, so the other 10 P05 baselines are not run (A19, O36); RUN-1 and the 6 stage-2b condition baselines reduced and checked (O38); stage-2b pairs change at the next rebuild (A22); A11 closed (O37)`, "wait", "Returned"],
+        ["Retail rates", `notebook 27 on the patched module, 7 runs; A21 confirmed (item 18); <a href="#retail">Retail rates</a>`, "done", "Done"],
+        ["New runs: RUN-1, RUN-3, stage-2b baselines, P05 screening (RUN-2 dropped)", `all 23 returned 2026-11-16 and processed: RUN-3 (notebook 28, item 20), RUN-1 (notebook 29, item 21), stage-2b baselines (A22), P05 screening (A19, O36)`, "done", "Done"],
+        ["RPS trade wedge to the selling generators", "A23 confirmed 2026-11-17; applied in notebooks 21–28", "done", "Done"],
+        ["Which variant the paper reports (item 5)", "decided 2026-12-02; φ headline after outside advice", "done", "Done"],
+        ["Outline (pares the full scope; replaces item 24)", `Ethan, due 2026-12-04; reference: <a href="#scope">Outline reference</a>`, "wait", "Writing"],
+        ["Draft to the PI and coauthors", "due end of day 2026-12-22; submission by 2027-01-15", "wait", "Writing"],
+        ["Coauthors' review of the results (H3)", "material: this page", "wait", "Waiting"],
       ].map(([a, b, c, d]) => h("div", { class: "status-row" }, h("div", {}, h("div", {}, a), h("div", { class: "sub", html: b })), h("span", { class: "pill " + c }, d))))),
     h("div", { class: "panel" }, h("h2", {}, "Do the accounts close?"),
       h("p", { html: `<b>Energy and capacity markets (C1, C2).</b> What consumers pay equals what generators, storage and the network receive. The largest gap in any run-year is ${pct(cm.c1, 3)} (energy) and ${pct(cm.c2, 3)} (capacity) of gross payments, over stage 1 and all ${d3.sum(pc, r => r.pairs)} stage-2 pairs. No run-year passes the 0.5% flag.` }),
       h("p", { html: `<b>The two resident views (C3).</b> The gap between View 1 and View 2 equals the named market residuals within ${d3.format(".1e")(cm.c3)} 2025 $B in every pair.` }),
-      h("p", { html: `<b>State RPS account.</b> This account stays open. Its gap is decomposed into named terms. Ethan decided that the selling generators receive the wedge from non-binding sellers and from trade limits (Decisions, items 2 and 4), and Prof. Davies affirmed that treatment (2026-11-09). The ledger does not apply it yet. The double count stays a named residual (item 3). RUN-3, which removes the double count from the model, returned on 2026-11-16: it changes entries outside the RPS account as well, so item 20 asks how the ledger carries it (<a href="#rps">RPS residual note</a>).` }),
+      h("p", { html: `<b>State RPS account.</b> The selling generators now receive the price gap on credits traded between states, by technology group (A23, items 2 and 4; Prof. Davies affirmed the treatment). What stays unassigned is a named residual: the ReEDS double count of exported credits (item 3) and a small voluntary part. RUN-3, which removes the double count from the model, is reported beside stage 1 (item 20; <a href="#rps">RPS residual note</a>).` }),
       h("p", { class: "note", html: `<a href="#closure">Closure checks →</a>` }))));
   el.append(h("div", { class: "panel" }, h("h2", {}, "How to read the numbers"),
     h("div", { class: "prose" }, h("ul", {},
@@ -966,10 +1048,11 @@ function pMethodsViews(el) {
     [lab("health model", CTRL.health.label), `The damage per tonne of NOx and SO2 emitted in each state (CACES marginal damages). Each model pairs one air-quality model with one concentration-response function (the rule that turns a change in fine particles into a change in deaths).`,
       vl([["AP2, EASIUR, InMAP", "the three air-quality models"], ["ACS, H6C", "the two concentration-response functions, from the American Cancer Society cohort and the Harvard Six Cities cohort"]]), "AP2 · ACS"],
     [lab("MCPF", CTRL.mcpf.label), `The marginal cost of public funds: the cost to the economy of one dollar of tax revenue. It sets the deadweight term (MCPF − 1) × taxpayers' gain in both views.`,
-      vl([["1", "no deadweight"], ["1.25", "OMB Circular A-94 (1992), §11"], ["1.33", "Ballard, Shoven and Whalley (1985), range 1.17–1.56, as summarized by Fullerton and Henderson (1987)"]]), "1"],
-    [lab("foreign share φ", CTRL.phi.label), `The share of domestic profits Π that foreign owners receive. View 2 removes φ × Π. View 1 holds no profits, so φ does not change it.`,
+      vl([["1", "no deadweight"], ["1.25", "OMB Circular A-94 (1992), §11"], ["1.4", "the sensitivity in applied IRA studies (Allcott et al. 2024; Bistline, Mehrotra and Wolfram 2023), which cite Finkelstein and Hendren (2020)"]] ), "1"],
+    [lab("foreign share φ", CTRL.phi.label), `The share of domestic profits Π that foreign owners receive. View 2 removes φ × Π (in the sector variant, each owner group at its own share). View 1 holds no profits, so φ does not change it.`,
       vl([["0", "all owners are US residents"], ["0.067", "the value-added share of majority-owned US affiliates of foreign multinationals, 2024 (BEA)"],
-        ["0.42", "the share of all US corporate equity held by foreigners, end-2022 (Urban-Brookings Tax Policy Center)"]]) + `<span class="muted">Both are economy-wide proxies. No source gives a share for power or gas assets.</span>`, "0"],
+        ["0.42", "direct + portfolio: the share of all US corporate equity held by foreigners, end-2022 (Urban-Brookings Tax Policy Center); economy-wide"],
+        ["sector", "direct: 0.160 for power-plant owners and the network and 0.237 for gas producers: net worth of foreign-controlled US corporations ÷ net worth of all US corporations, utilities and mining, tax year 2023 (IRS Statistics of Income)"]]) + `<span class="muted">Ethan's working choice (2026-12-02): report 0, direct (sector) and direct + portfolio (0.42) as sensitivities. 0.067 is an economy-wide direct-only proxy (BEA value added).</span>`, "0"],
     [lab("national allowances", CTRL.allowance_national.label), `Who holds the value of the allowances under the national CO2 cap. Stage 2c only.`,
       vl([["free", "emitters keep it, as in the ReEDS outputs"], ["auctioned", "each owner group pays the CO2 price × its process CO2, and taxpayers receive the total; the receipts are in the deadweight base (A14)"]]), "free"],
     [lab("state allowances", CTRL.allowance_state.label), `The same choice for the state carbon programmes that ReEDS models in every run: the CA, DE and NJ caps and RGGI (A14).`,
@@ -982,8 +1065,8 @@ function pMethodsViews(el) {
     ['horizon', 'A, B', 'Protocol §5 and amendment A1 (a method choice, not an external value).', 'Wesley doubts the accuracy of B, which holds the 2050 flows flat to 2080. Ethan thinks that A, which stops counting in 2050, misstates the costs. Both stay on the page (D5 note, 2026-11-03).'],
     ['carbon value: global', 'EPA 2023 at 1.5%, 2.0%, 2.5%', '<a href="https://www.epa.gov/system/files/documents/2023-12/epa_scghg_2023_report_final.pdf" target="_blank" rel="noopener">EPA, Report on the Social Cost of Greenhouse Gases (2023)</a>, Table A.5.1, pp. 154–155 (2020 $).', "No longer federal policy: Executive Order 14154 §6(b) withdraws estimates based on the interagency group's work, and OMB memorandum M-25-27 tells agencies not to monetize GHG effects. No replacement value exists."],
     ['carbon value: domestic', 'EPA 2019 interim at 3%, 7%', '<a href="https://www.epa.gov/sites/default/files/2019-06/documents/utilities_ria_final_cpp_repeal_and_ace_2019-06.pdf" target="_blank" rel="noopener">EPA, Clean Power Plan repeal RIA (2019)</a>, Table 4-1, p. 4-4 (2016 $).', 'Superseded in 2021 (E.O. 13990). The domestic values are not comparable with the global ones: different models, damage coverage and discounting.'],
-    ['MCPF', '1, 1.25, 1.33', '1.25: <a href="https://www.whitehouse.gov/wp-content/uploads/2025/12/a094.pdf" target="_blank" rel="noopener">OMB Circular A-94 (1992)</a>, §11, in force again under M-25-23. 1.33: Ballard, Shoven and Whalley (1985), via <a href="https://www.nber.org/papers/w2353.pdf" target="_blank" rel="noopener">Fullerton and Henderson (1987)</a>, p. 2.', 'No recent US review value. The 1.33 is secondary: only the abstract of the 1985 article was opened. The revoked 2023 A-4 told agencies not to apply an MCPF to single regulations.'],
-    ['foreign share φ', '0, 0.067, 0.42', '0.067: <a href="https://www.bea.gov/sites/default/files/2026-07/imne0726.pdf" target="_blank" rel="noopener">BEA, Activities of US affiliates of foreign MNEs, 2024</a>, p. 1. 0.42: <a href="https://taxpolicycenter.org/sites/default/files/publication/165884/ssrn-id4797771.pdf" target="_blank" rel="noopener">Rosenthal and Mucciolo (2024)</a>, p. 94.', 'Both are economy-wide proxies: 6.7% is the value-added share of foreign-owned affiliates; 42% is the foreign share of all US corporate equity (end of 2022). No share was found for US power plants, utilities or gas production.']],
+    ['MCPF', '1, 1.25, 1.4', '1.25: <a href="https://www.whitehouse.gov/wp-content/uploads/2025/12/a094.pdf" target="_blank" rel="noopener">OMB Circular A-94 (1992)</a>, §11, in force again under M-25-23. 1.4: the sensitivity in Allcott et al. (NBER WP 33032, 2024), §5.3, pp. 24, 26, and in <a href="https://www.brookings.edu/wp-content/uploads/2023/03/BPEA%5FSpring2023%5FBistline-et-al%5FunembargoedUpdated.pdf" target="_blank" rel="noopener">Bistline, Mehrotra and Wolfram (2023)</a>, §3.4, p. 22; both cite Finkelstein and Hendren (2020).', 'No recent US review value. 1.4 is a convention of applied work, used here for comparability: Finkelstein and Hendren (2020, p. 146) describe 0.3 to 0.5 as a rule of thumb, not an estimate. The revoked 2023 A-4 told agencies not to apply an MCPF to single regulations.'],
+    ['foreign share φ', '0, 0.067, 0.42, sector (power 0.160, gas 0.237)', '0.067: <a href="https://www.bea.gov/sites/default/files/2026-07/imne0726.pdf" target="_blank" rel="noopener">BEA, Activities of US affiliates of foreign MNEs, 2024</a>, p. 2. 0.42: <a href="https://taxpolicycenter.org/sites/default/files/publication/165884/ssrn-id4797771.pdf" target="_blank" rel="noopener">Rosenthal and Mucciolo (2024)</a>, p. 94. Sector: net worth (total assets less liabilities) of foreign-controlled domestic corporations, <a href="https://www.irs.gov/statistics/soi-tax-stats-foreign-controlled-domestic-corporations" target="_blank" rel="noopener">IRS SOI, Foreign-Controlled Domestic Corporations, Table 2, Tax Year 2023</a>, column (5): utilities $133,102 million, mining $148,399 million; ÷ net worth of all active corporations, <a href="https://www.irs.gov/statistics/soi-tax-stats-corporation-income-tax-returns-complete-report-publication-16" target="_blank" rel="noopener">IRS SOI, Publication 16, Table 5.1, Tax Year 2023</a>, row “Net worth, total”: utilities $831,146 million, mining $626,905 million. Tax year 2022 gives 0.151 and 0.208.', '0.067 and 0.42 are economy-wide: 6.7% is the value-added share of foreign-owned affiliates; 42% is the foreign share of all US corporate equity (end of 2022), portfolio holdings included. The sector ratios are ours; IRS prints neither. Both sides come from the same tax returns and the same industry rules (one industry per corporation). “Foreign-controlled” = one foreign person owns 50% or more of the voting stock; the whole net worth of such a corporation counts, and minority foreign stakes do not. IRS gives sectors only: utilities include gas distribution and water; mining includes coal, metals and quarrying. Foreign oil majors file under petroleum manufacturing, where foreign-controlled corporations hold 0.62 of net worth (798,685 / 1,281,703, tax year 2023), so their upstream share is not in 0.237. Corporations only: partnerships, public power, co-ops and federal agencies are not in either side, yet φ applies to all owners in the ledger. BEA value added by industry was ruled out (BEA, <i>Activities of U.S. Affiliates of Foreign Multinational Enterprises: Preliminary 2015 Statistics</i>, Introduction, p. 3: comparable “only at aggregate levels”). Notes: <code>docs/phi_research/06</code>.']],
     { cap: "Sources opened by a research agent on 2026-10-28 (<code>data/external/sources.csv</code>, <code>README.md</code>). Every case stays computed and on the page as a sensitivity until the paper phase, whichever case the authors choose to report (Ethan, 2026-11-03)." }));
 }
 
@@ -1403,7 +1486,7 @@ function variantChanges(cap) {
     ...C.const.bases.filter(b => b !== REF.basis).map(b => [BASIS_LABEL(b), { basis: b }]),
     ...C.const.health.filter(v => v !== REF.health).map(v => ["health " + HEALTH_LABEL(v), { health: v }]),
     ...C.const.mcpf.filter(m => m !== REF.mcpf).map(m => [`MCPF ${m}`, { mcpf: m }]),
-    ...C.const.phi.filter(p => p !== REF.phi).map(p => [`φ = ${p}`, { phi: p }])];
+    ...PHIS().filter(p => p !== REF.phi).map(p => [`φ = ${phiLabel(p)}`, { phi: p }])];
 }
 
 /* ---------- RPS figures (pages 6, 15, 16) ---------- */
@@ -1688,6 +1771,22 @@ const DFIG = {
     "Options “sellers”, “network” and “split” differ only in which domestic actor receives the amount, so they change the views in the same way. The page does not hold the split between bundled and unbundled RECs. "),
   "d5-variants": card => {
     const ch = variantChanges(false), b = { ...REF };
+    // the parts decided on 2026-12-02, with the range of their effect over the six stage-1 P50 runs
+    const dv = (c, v) => TORDER.map(t => viewParts(S1(t), { ...b, ...c })[v] - viewParts(S1(t), b)[v]);
+    const rg = a => { const lo = d3.min(a), hi = d3.max(a); return Math.max(Math.abs(lo), Math.abs(hi)) < 0.05 ? "0" : `${fmtS(lo)} to ${fmtS(hi)}`; };
+    const eff = cs => cs.map(([lab, c]) => `${lab}: View 1 ${rg(dv(c, "v1"))}; View 2 ${rg(dv(c, "v2"))}`).join("<br>");
+    const OPEN5 = [
+      ["Horizon", `<b>A</b> counts 2026–2050 and spreads each capital lump over 30 yearly payments, so payments after 2050 drop out. <b>B</b> counts each lump whole and holds the 2050 flows flat to 2080, so plants built near 2050 have their operating years in the count.`,
+        `Decided 2026-12-02 (Ethan): report both. A counts to 2050. B is reported as a range over post-2050 paths: the protocol A24 tail sweep (flat, straight, damped and fading paths; 30- and 60-year tails; two carbon treatments), like paper 1's post-2050 sweep. Whether a headline over the B range is more useful than A is judged after the tail results are reviewed. Background (note 2): Wesley doubts the accuracy of B; Ethan thinks A misstates the costs.`, eff([["B instead of A", { horizon: "B" }]])],
+      ["MCPF", `The marginal cost of public funds: the cost to the economy of one dollar of tax. It adds a deadweight cost of (MCPF − 1) × what taxpayers pay. <b>1</b> = none; <b>1.25</b> = OMB Circular A-94; <b>1.4</b> = the sensitivity in applied IRA studies.`,
+        `Decided 2026-12-02 (Ethan): 1 as the headline; 1.25 and 1.4 as sensitivities. 1.25 is US guidance (OMB A-94, 1992). 1.4 matches the sensitivity in applied IRA studies, so readers can compare; those studies cite Finkelstein and Hendren (2020, p. 146), who give 0.3 to 0.5 as a rule of thumb, not an estimate. 1.33 (Ballard, Shoven and Whalley 1985) is no longer computed. Research reports: <code>docs/mcpf_research/</code>. Sources and caveats: <a href="#methods-views">Views and checks</a>, “Sources and caveats of the variant cases”.`, eff([["1.25", { mcpf: 1.25 }], ["1.4", { mcpf: 1.4 }]])],
+      ["Foreign share φ", `The share of US plant and gas-producer profits that foreign owners receive. View 2 leaves that share out of the US total; View 1 holds no profits. <b>0</b> = all owners are US residents; <b>sector</b> = direct ownership: 0.160 for power-plant owners and the network, 0.237 for gas producers (IRS, foreign-controlled share of corporate net worth, 2023); <b>0.42</b> = direct + portfolio holdings, economy-wide; <b>0.067</b> = an economy-wide direct-only proxy.`,
+        `Decided 2026-12-02 (Ethan): report three cases as sensitivities: 0 (all owners US residents), direct ownership (the sector shares) and direct + portfolio holdings (0.42, economy-wide). Ethan leans to counting direct + portfolio but sets no headline until he has asked colleagues at the Kem C. Gardner Policy Institute, before the draft is final. Direct shares (Ethan, 2026-12-02): IRS Statistics of Income, net worth of foreign-controlled domestic corporations ÷ net worth of all corporations, tax year 2023: utilities 133,102 / 831,146 = 0.160; mining 148,399 / 626,905 = 0.237. Both sides come from the same tax returns, so the basis matches; the cost is sector-level detail. BEA value added by industry was ruled out because BEA says it can be compared with US value added only in aggregate. Sources and caveats: <a href="#methods-views">Views and checks</a>; research reports: <code>docs/phi_research/</code>. The profits of domestic owners fall in these runs, so a larger φ moves part of that loss abroad and raises View 2.`, eff([["0.067", { phi: 0.067 }], ["0.42", { phi: 0.42 }], ["sector", { phi: 0.16 }]])],
+      ["State allowances", `Who holds the value of the allowances in the state carbon programmes that ReEDS models (CA, DE and NJ caps; RGGI). <b>free</b> = emitters; <b>auctioned</b> = state governments; <b>actual policy</b> = each programme's real rules (item 13).`,
+        `Decided 2026-12-02 (Ethan): actual policy (item 13) is the headline; free and auctioned stay as sensitivities. Note 1 asked for actual state policy, and item 13 built that value.`, eff([["auctioned", { allowance_state: "auctioned" }], ["actual policy", { allowance_state: "policy" }]])],
+    ];
+    card.append(table([{ h: "Part", k: 0 }, { h: "What the options mean", k: 1, html: true }, { h: "Recorded notes and status", k: 2, html: true }, { h: "Change from the reference variant (2025 $B, stage 1, range over the six targets)", k: 3, html: true }], OPEN5,
+      { cap: "Decided on 2026-11-03: funding both; support form both; health: report the six-model range; carbon value global, with domestic as a sensitivity. National allowances (stage 2c only), changed on 2026-12-02: auctioned is the headline and free a sensitivity, probably in the SI, with the difference stated in the main text. The reference variant (horizon A, MCPF 1, φ = 0, allowances free) is a display default, not a choice." }));
     const f = fig(card, "How far each sub-choice moves the views (stage 1)",
       `This figure shows how far View 1 and View 2 move when one key changes from the reference variant and the other keys stay at the reference. Each cell is the changed view minus the reference view for the stage-1 P50 run of one target (2025 $B, PV to 2026). A blue cell is a higher view. A red cell is a lower view. Each heatmap scales its colours to its own largest cell. A change of carbon value also changes the discount rate of the views, because each carbon value has its own rate. The national-allowance key applies only under the cap, so it is not here. The <a href="#variants">Variant sensitivity</a> page shows the same changes for stages 2a and 2c, and the <a href="#methods-views">Views and checks</a> page defines each key.`);
     ["v1", "v2"].forEach(v => {
@@ -1719,14 +1818,14 @@ const DFIG = {
 
 // one RPS-residual decision card per origin of the trade wedge: how much it moves, and what each option does to the views
 function rpsOriginCard(card, k, name, opts, extra = "") {
-  const P = C.rps_pv, ph = C.const.phi.filter(p => p > 0), v = (t, hz) => P[t][hz]["w_" + k];
+  const P = C.rps_pv, ph = PHIS().filter(p => p > 0), v = (t, hz) => P[t][hz]["w_" + k];
   const f = fig(card, `How much ${name} moves`,
     `The bars show the change in the part of the trade wedge that comes from ${name}, policy run − <code>fbR_none</code>, for the stage-1 P50 run of each target (horizon A). The table gives both horizons and what each option would do to the views. Moving the amount to a domestic owner group leaves View 1 unchanged, because View 1 holds no profits. It changes View 2 only through the foreign-owned share: −φ × the amount, which is zero at φ = 0. Giving the amount back to consumers lowers their RPS payments, so View 1 rises by the amount; View 2 starts from the resource cost, so it does not change. ${extra}2025 $B, PV to 2026 at 2.0%. Source: <code>exports/25/fig_rps_wedge_origin_delta_pv.csv</code> (notebook 25 §4).`);
   divBars(f.body, TORDER.map(t => ({ label: t, value: v(t, "A") })), { labelW: 48, unit: "2025 $B, PV to 2026", aria: `Change in the wedge from ${name}` });
   const cols = [{ h: "Target", k: "t" }, { h: "Δ amount, A", k: r => v(r.t, "A"), num: true, f: fmtS, sign: true }, { h: "Δ amount, B", k: r => v(r.t, "B"), num: true, f: fmtS, sign: true }];
   opts.forEach(([, lab, view]) => {
     if (view === "v1") cols.push({ h: `${lab}: Δ V1, A`, k: r => v(r.t, "A"), num: true, f: fmtS, sign: true });
-    else ph.forEach(p => cols.push({ h: `${lab}: Δ V2, A, φ ${p}`, k: r => -p * v(r.t, "A"), num: true, f: fmtS, sign: true }));
+    else ph.forEach(p => cols.push({ h: `${lab}: Δ V2, A, φ ${phiLabel(p)}`, k: r => -p * v(r.t, "A"), num: true, f: fmtS, sign: true }));
   });
   f.body.append(table(cols, TORDER.map(t => ({ t })), { cap: "Δ amount: the change in this part of the wedge. Option columns: the change in View 1 (V1) or View 2 (V2) under horizon A if the amount goes to the named actor. Option “Leave it unassigned” changes no view. Columns not shown are zero." }));
 }
@@ -1879,6 +1978,239 @@ function pRun1(el) {
       { yLabel: q.split(", ")[1], zero: false, tf: f1d, aria: `${q} by year, RUN-1 and _ext` });
   });
 }
+/* ---------- combinations: scenario builder, swings, reasonable ranges (notebook 30 §8) ---------- */
+const CBREF = { tail: "A", carbon: "tonnes", path: "flat", basis: "global EPA2023 2.0%", health: "AP2 ACS", vsl: 0, leak: 0,
+  form: "lump|T", ast: "policy", mcpf: 1, phi: 3, target: "eo", view: "v2" };
+const CB = Object.assign({}, CBREF);
+try { const s = JSON.parse(localStorage.getItem("agreview.combos") || "{}"); for (const k in s) if (k in CB) CB[k] = s[k]; } catch (e) {}
+let CBF = null;   // reasonable-range filter: dimension -> Set of ticked option values
+try { const s = JSON.parse(localStorage.getItem("agreview.combosF") || "null"); if (s) CBF = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, new Set(v)])); } catch (e) {}
+function cbSave() {
+  try { localStorage.setItem("agreview.combos", JSON.stringify(CB));
+    if (CBF) localStorage.setItem("agreview.combosF", JSON.stringify(Object.fromEntries(Object.entries(CBF).map(([k, v]) => [k, [...v]])))); } catch (e) {}
+}
+const CB_PATHS = ["flat", "straight k=+1", "straight k=+0.5", "straight k=-0.5", "straight k=-1",
+  ...[5, 10, 20].flatMap(h => [1, 0.5, -0.5, -1].map(k => `damped k=${k > 0 ? "+" : ""}${k} h=${h}`)), "fade"];
+function pathLabel(p) {
+  if (p === "flat") return "Flat at the 2050 value";
+  if (p === "fade") return "Fade linearly to zero";
+  const m = p.match(/^(straight|damped) k=([+-][\d.]+)(?: h=(\d+))?$/); if (!m) return p;
+  const k = Number(m[2]), dir = k > 0 ? "continues" : "reverses", sl = Math.abs(k) === 1 ? "full slope" : "half slope";
+  return m[1] === "straight" ? `Straight: trend ${dir}, ${sl}` : `Damped: trend ${dir}, ${sl}, half-life ${m[3]} yr`;
+}
+const hKey = s => s.tail === "A" ? "A" : `T${s.tail}|${s.carbon}|${s.path}`;
+const hLabel = s => s.tail === "A" ? "Horizon A (2026–2050)" : `${s.tail}-year tail, ${s.carbon === "tonnes" ? "tonnes valued at EPA's yearly values" : "2050 carbon dollar value frozen"}, ${pathLabel(s.path).replace(/^./, c => c.toLowerCase())}`;
+const leakLabel = i => EXTRA.combos.leaks[i];
+const vslLabel = g => g === 0 ? "No growth (CACES as published)" : `+${d3.format(".1f")(g * 100)}% per year`;
+const formLabel = f => ({ "lump|T": "Lump, taxpayers pay", "lump|R": "Lump, ratepayers pay", "rental|T": "Rental, taxpayers pay", "rental|R": "Rental, ratepayers pay" }[f]);
+const astLabel = a => ({ free: "Free", auctioned: "Auctioned", policy: "Actual policy" }[a]);
+const phiLabelC = i => { const [p, g] = EXTRA.combos.phi[i]; return p === g ? (p === 0 ? "0 (all profits domestic)" : p === 0.42 ? "0.42 (direct + portfolio, economy-wide)" : p === 0.067 ? "0.067 (direct, economy-wide)" : String(p)) : `Direct by sector: power ${p}, gas ${g}`; };
+/* the parts of both views for one target and one scenario */
+function cbParts(t, s) {
+  const D = EXTRA.combos, hk = hKey(s), b = D.bases.indexOf(s.basis);
+  const m = D.money[t][hk][s.form + "|" + s.ast][b];
+  const [v1m, tax, pi, fo, pig, scres] = m;
+  const ghg = D.ghg[t][hk][b][s.leak];
+  const health = D.health[t][hk][b][D.health_models.indexOf(s.health)][D.vsl.indexOf(s.vsl)];
+  const [pp, pg] = D.phi[s.phi];
+  const dw = (s.mcpf - 1) * tax, phipi = pp * (pi - pig) + pg * pig;
+  return { v1: v1m + dw + ghg + health, v2: scres + dw + ghg + health - fo - phipi, v1m, dw, ghg, health, scres, fo, phipi };
+}
+/* the dimensions a scenario varies over */
+function cbDims() {
+  const D = EXTRA.combos;
+  return [
+    { k: "tail", label: "Tail after 2050", opts: [["A", "None: horizon A, 2026–2050"], [30, "30 years (to 2080)"], [60, "60 years (to 2110)"]], num: false },
+    { k: "carbon", label: "Carbon after 2050", opts: [["tonnes", "Tonnes follow the path; EPA's yearly values"], ["dollar", "Dollar value follows the path; 2050 value frozen"]], tailOnly: true },
+    { k: "path", label: "Path after 2050", opts: CB_PATHS.map(p => [p, pathLabel(p)]), tailOnly: true },
+    { k: "basis", label: "Carbon value and discount rate", opts: D.bases.map(b => [b, BASIS_LABEL(b) + " (rate " + D.scc_rate[b] + ")"]) },
+    { k: "health", label: "Health model", opts: D.health_models.map(v => [v, HEALTH_LABEL(v)]) },
+    { k: "vsl", label: "VSL growth", opts: D.vsl.map(g => [g, vslLabel(g)]), num: true },
+    { k: "leak", label: "Methane leakage", opts: D.leaks.map((l, i) => [i, l]), num: true },
+    { k: "form", label: "Support form and payer", opts: D.forms.map(f => [f, formLabel(f)]) },
+    { k: "ast", label: "State allowances", opts: D.asts.map(a => [a, astLabel(a)]) },
+    { k: "mcpf", label: "MCPF", opts: D.mcpf.map(m => [m, d3.format(".2f")(m)]), num: true },
+    { k: "phi", label: "Foreign share φ", opts: D.phi.map((p, i) => [i, phiLabelC(i)]), num: true, v2only: true },
+  ];
+}
+function cbSelect(d, onChange) {
+  const id = "cb-" + d.k;
+  const s = h("select", { id }, d.opts.map(([v, l]) => h("option", { value: String(v) }, l)));
+  s.value = String(CB[d.k]);
+  s.disabled = !!(d.tailOnly && CB.tail === "A");
+  s.addEventListener("change", () => { const raw = s.value; CB[d.k] = (d.num || d.k === "tail") ? (raw === "A" ? "A" : Number(raw)) : raw; cbSave(); onChange(); });
+  return h("div", { class: "ctrl" }, h("label", { for: id }, d.label), s);
+}
+function pCombos(el) {
+  const D = EXTRA.combos;
+  const T = TORDER, cols = T.map((t, i) => `var(--s${i + 1})`);
+  header(el, "Results", "Combinations of assumptions",
+    `This page recomputes both resident views for any combination of assumptions, for the six stage-1 P50 runs. It has three parts: a scenario builder, a swing chart that varies one assumption at a time, and a reasonable-range filter that finds the most favorable and least favorable combination of the options you tick. Every value is a PV in 2025 $B, discounted to 2026 at the rate paired with the carbon value. Source: notebook 30 §8 (<code>combos.json</code>). Checks P1 and P2 rebuild the tail sweep's views and notebook 21's horizon-A views from the same parts to within 1e-6 $B.`);
+  el.append(h("div", { class: "banner", html: `<b>What is not yet settled.</b> The VSL growth rates are a grid (0 to 1.5% per year). EPA's guidelines (2024, Appendix B, p. B-5) give income elasticities of 0.08, 0.40 and 1.0, but the income path has no source yet. The foreign-share options are placeholders until Wesley decides (item 5). The tails extend every ledger line by one rule and add no post-2050 builds (protocol A24).` }));
+
+  /* ---- 1. scenario builder ---- */
+  el.append(h("h2", {}, "1. Scenario builder"));
+  const box = h("div", { class: "controls" }), out = h("div", {});
+  el.append(box, out);
+  const dims = cbDims();
+  const drawBuilder = () => {
+    box.innerHTML = "";
+    box.append(h("div", { class: "ctrl-row" }, dims.slice(0, 3).map(d => cbSelect(d, () => { drawBuilder(); drawSwing(); }))));
+    box.append(h("div", { class: "ctrl-row" }, dims.slice(3).map(d => cbSelect(d, () => { drawBuilder(); drawSwing(); }))));
+    box.append(h("div", { class: "ctrl-row" },
+      h("button", { onclick: () => { Object.assign(CB, CBREF); cbSave(); drawBuilder(); drawSwing(); } }, "Reset to the working choices"),
+      h("button", { onclick: () => { Object.assign(CB, CBREF, { ast: "free", phi: 0 }); cbSave(); drawBuilder(); drawSwing(); } }, "Reset to the reference keys")));
+    out.innerHTML = "";
+    const P = Object.fromEntries(T.map(t => [t, cbParts(t, CB)]));
+    const W = Object.fromEntries(T.map(t => [t, cbParts(t, CBREF)]));
+    const fS = v => fmtS(v);
+    out.append(table([{ h: "Target", k: "t" },
+      { h: "View 1", k: r => P[r.t].v1, num: true, f: fS, sign: true },
+      { h: "View 2", k: r => P[r.t].v2, num: true, f: fS, sign: true },
+      { h: "View 1 − working", k: r => P[r.t].v1 - W[r.t].v1, num: true, f: fS, sign: true },
+      { h: "View 2 − working", k: r => P[r.t].v2 - W[r.t].v2, num: true, f: fS, sign: true },
+      { h: "Consumers + taxpayers", k: r => P[r.t].v1m, num: true, f: fS, sign: true },
+      { h: "Deadweight", k: r => P[r.t].dw, num: true, f: fS, sign: true },
+      { h: "GHG", k: r => P[r.t].ghg, num: true, f: fS, sign: true },
+      { h: "Health", k: r => P[r.t].health, num: true, f: fS, sign: true },
+      { h: "−Δ resource cost", k: r => P[r.t].scres, num: true, f: fS, sign: true },
+      { h: "Foreign gains", k: r => P[r.t].fo, num: true, f: fS, sign: true },
+      { h: "φ × profits", k: r => P[r.t].phipi, num: true, f: fS, sign: true }],
+      T.map(t => ({ t })),
+      { cap: `${esc(hLabel(CB))}. View 1 = consumers + taxpayers + deadweight + GHG + health. View 2 = −Δ resource cost + deadweight + GHG + health − foreign gains − φ × profits. "Working" = Ethan's working choices of 2026-11-30 (horizon A, global EPA 2023 2.0%, AP2 · ACS, lump paid by taxpayers, actual-policy state allowances, MCPF 1, sector φ, the runs' leakage path, no VSL growth).` }));
+  };
+
+  /* ---- 2. swing chart ---- */
+  el.append(h("h2", {}, "2. Swing: one assumption at a time"));
+  const sw = fig(el, "Range of a view when one assumption moves and the rest stay at the scenario above",
+    `Each bar spans the lowest and highest value of the chosen view over every option of one assumption, with every other assumption held at the scenario builder's settings. The diamond marks the scenario itself. Bars are sorted by width. The tail rows move the tail length (with the scenario's carbon treatment and path), the carbon treatment and the path separately; with horizon A selected, the carbon and path rows use a 30-year tail.`,
+    [cbSmall("target", "Target", T.map(t => [t, t]), () => drawSwing()), cbSmall("view", "View", [["v1", "View 1"], ["v2", "View 2"]], () => drawSwing())]);
+  const drawSwing = () => {
+    sw.body.innerHTML = "";
+    const t = CB.target, base = cbParts(t, CB)[CB.view];
+    const rows = cbDims().filter(d => !(d.v2only && CB.view === "v1")).map(d => {
+      const vals = d.opts.map(([v]) => {
+        const s = Object.assign({}, CB, { [d.k]: v });
+        if (d.tailOnly && s.tail === "A") s.tail = 30;
+        return { v: cbParts(t, s)[CB.view], o: v };
+      });
+      const lo = d3.min(vals, x => x.v), hi = d3.max(vals, x => x.v);
+      const lab = o => (d.opts.find(x => String(x[0]) === String(o)) || [o, o])[1];
+      return { label: d.label, lo, hi, lov: lab(vals.find(x => x.v === lo).o), hiv: lab(vals.find(x => x.v === hi).o) };
+    }).sort((a, b) => (b.hi - b.lo) - (a.hi - a.lo));
+    swingChart(sw.body, rows, base, { aria: `swing chart, ${t}, ${CB.view}` });
+  };
+
+  /* ---- 3. reasonable range ---- */
+  el.append(h("h2", {}, "3. Reasonable range: the corners of the options you tick"));
+  el.append(h("p", { class: "note", html: `Tick the options you consider reasonable for each assumption. The table gives, for each target and view, the lowest and highest value over every combination of the ticked options, and the combination that produces each. Both views are sums of separate parts, so the page finds each corner exactly without listing every combination. At least one option must stay ticked in each group.` }));
+  const fbox = h("div", { class: "controls" }), fout = h("div", {});
+  el.append(fbox, fout);
+  if (!CBF) CBF = Object.fromEntries(cbDims().map(d => [d.k, new Set(d.opts.map(([v]) => String(v)))]));
+  const drawFilter = () => {
+    fbox.innerHTML = "";
+    cbDims().forEach(d => {
+      const set = CBF[d.k] || (CBF[d.k] = new Set(d.opts.map(([v]) => String(v))));
+      const det = h("details", {}, h("summary", {}, `${d.label}: ${set.size} of ${d.opts.length} ticked`),
+        h("div", { class: "chips" }, d.opts.map(([v, l]) => {
+          const id = `cbf-${d.k}-${String(v).replace(/[^a-z0-9]/gi, "_")}`;
+          const cb = h("input", { type: "checkbox", id });
+          cb.checked = set.has(String(v));
+          cb.addEventListener("change", () => {
+            if (!cb.checked && set.size === 1) { cb.checked = true; return; }
+            cb.checked ? set.add(String(v)) : set.delete(String(v)); cbSave(); drawFilter(); drawRange();
+          });
+          return h("label", { class: "chip", for: id }, cb, " ", l);
+        })));
+      fbox.append(det);
+    });
+    fbox.append(h("div", { class: "ctrl-row" },
+      h("button", { onclick: () => { CBF = Object.fromEntries(cbDims().map(d => [d.k, new Set(d.opts.map(([v]) => String(v)))])); cbSave(); drawFilter(); drawRange(); } }, "Tick everything"),
+      h("button", { onclick: () => { CBF = Object.fromEntries(cbDims().map(d => [d.k, new Set([String(CB[d.k])])])); CBF.carbon = new Set([String(CB.carbon)]); CBF.path = new Set([String(CB.path)]); cbSave(); drawFilter(); drawRange(); } }, "Tick only the scenario")));
+  };
+  const drawRange = () => {
+    fout.innerHTML = "";
+    const R = T.map(t => ({ t, ...cbCorners(t) }));
+    const desc = c => c ? `${esc(hLabel(c.s))}; ${esc(BASIS_LABEL(c.s.basis))}; ${esc(HEALTH_LABEL(c.s.health))}; VSL ${esc(vslLabel(c.s.vsl))}; leakage ${esc(leakLabel(c.s.leak))}; ${esc(formLabel(c.s.form))}; state allowances ${esc(astLabel(c.s.ast))}; MCPF ${c.s.mcpf}${c.view === "v2" ? "; φ " + esc(phiLabelC(c.s.phi)) : ""}` : "–";
+    fout.append(table([{ h: "Target", k: "t" },
+      { h: "View 1 low", k: r => r.v1.lo?.v, num: true, f: fmtS, sign: true }, { h: "View 1 high", k: r => r.v1.hi?.v, num: true, f: fmtS, sign: true },
+      { h: "View 2 low", k: r => r.v2.lo?.v, num: true, f: fmtS, sign: true }, { h: "View 2 high", k: r => r.v2.hi?.v, num: true, f: fmtS, sign: true }],
+      R, { cap: `Lowest and highest value over ${d3.format(",")(R[0].n)} combinations of the ticked options per target and view (View 1 does not depend on φ).` }));
+    const det = h("details", {}, h("summary", {}, "The combination behind each corner"));
+    det.append(table([{ h: "Target", k: "t" }, { h: "Corner", k: "c" }, { h: "Value", k: "v", num: true, f: fmtS, sign: true }, { h: "Combination", k: "d", html: true }],
+      R.flatMap(r => [["View 1 low", r.v1.lo], ["View 1 high", r.v1.hi], ["View 2 low", r.v2.lo], ["View 2 high", r.v2.hi]]
+        .map(([c, x]) => ({ t: r.t, c, v: x?.v, d: desc(x) })))));
+    fout.append(det);
+  };
+  drawBuilder(); drawSwing(); drawFilter(); drawRange();
+}
+function cbSmall(k, label, opts, onChange) {
+  const id = "cb-" + k;
+  const s = h("select", { id }, opts.map(([v, l]) => h("option", { value: String(v) }, l)));
+  s.value = String(CB[k]);
+  s.addEventListener("change", () => { CB[k] = s.value; cbSave(); onChange(); });
+  return h("div", { class: "ctrl" }, h("label", { for: id }, label), s);
+}
+/* exact corners: for each (horizon, basis, form, allowances) the remaining parts are separate sums */
+function cbCorners(t) {
+  const D = EXTRA.combos, F = k => [...CBF[k]];
+  const horizons = [];
+  F("tail").forEach(tl => {
+    if (tl === "A") horizons.push({ tail: "A", carbon: CB.carbon, path: CB.path });
+    else F("carbon").forEach(c => F("path").forEach(p => horizons.push({ tail: Number(tl), carbon: c, path: p })));
+  });
+  const res = { v1: { lo: null, hi: null }, v2: { lo: null, hi: null } };
+  const mc = F("mcpf").map(Number), ph = F("phi").map(Number), lk = F("leak").map(Number), hm = F("health"), vg = F("vsl").map(Number);
+  let n = 0;
+  horizons.forEach(hz => {
+    const hk = hKey(hz);
+    F("basis").forEach(bs => {
+      const b = D.bases.indexOf(bs);
+      const gh = lk.map(i => ({ i, v: D.ghg[t][hk][b][i] }));
+      const he = hm.flatMap(m => vg.map(g => ({ m, g, v: D.health[t][hk][b][D.health_models.indexOf(m)][D.vsl.indexOf(g)] })));
+      const ghLo = d3.least(gh, x => x.v), ghHi = d3.greatest(gh, x => x.v), heLo = d3.least(he, x => x.v), heHi = d3.greatest(he, x => x.v);
+      F("form").forEach(fm => F("ast").forEach(as => {
+        const [v1m, tax, pi, fo, pig, scres] = D.money[t][hk][fm + "|" + as][b];
+        const dws = mc.map(m => ({ m, v: (m - 1) * tax }));
+        const dwLo = d3.least(dws, x => x.v), dwHi = d3.greatest(dws, x => x.v);
+        const phs = ph.map(i => ({ i, v: -(D.phi[i][0] * (pi - pig) + D.phi[i][1] * pig) }));
+        const phLo = d3.least(phs, x => x.v), phHi = d3.greatest(phs, x => x.v);
+        const mk = (view, dw, g, he_, p) => ({ view, v: (view === "v1" ? v1m : scres - fo + p.v) + dw.v + g.v + he_.v,
+          s: { ...hz, basis: bs, form: fm, ast: as, mcpf: dw.m, leak: g.i, health: he_.m, vsl: he_.g, phi: view === "v2" ? p.i : CB.phi } });
+        [["v1", mk("v1", dwLo, ghLo, heLo, phLo), mk("v1", dwHi, ghHi, heHi, phHi)],
+         ["v2", mk("v2", dwLo, ghLo, heLo, phLo), mk("v2", dwHi, ghHi, heHi, phHi)]].forEach(([vw, lo, hi]) => {
+          if (!res[vw].lo || lo.v < res[vw].lo.v) res[vw].lo = lo;
+          if (!res[vw].hi || hi.v > res[vw].hi.v) res[vw].hi = hi;
+        });
+        n += mc.length * lk.length * hm.length * vg.length;
+      }));
+    });
+  });
+  res.n = n * ph.length;
+  return res;
+}
+function swingChart(div, rows, base, o = {}) {
+  const W = widthOf(div), narrow = W < 560;
+  const L = narrow ? 120 : 220, R = 16, T = 8, B = 30, rh = 34, H = T + B + rows.length * rh;
+  const all = rows.flatMap(r => [r.lo, r.hi]).concat([base, 0]);
+  const x = d3.scaleLinear().domain(d3.extent(all)).nice().range([L + 6, W - R]);
+  const svg = newSvg(div, W, H, o.aria);
+  const ticks = x.ticks(narrow ? 4 : 7);
+  svg.append("g").selectAll("line").data(ticks).join("line").attr("class", "grid").attr("x1", d => x(d)).attr("x2", d => x(d)).attr("y1", T).attr("y2", H - B);
+  svg.append("g").selectAll("text").data(ticks).join("text").attr("class", "tick").attr("x", d => x(d)).attr("y", H - B + 15).attr("text-anchor", "middle").text(fmtAxis);
+  svg.append("text").attr("class", "axlab").attr("x", W - R).attr("y", H - 2).attr("text-anchor", "end").text("2025 $B");
+  if (x.domain()[0] < 0 && x.domain()[1] > 0) svg.append("line").attr("class", "zero").attr("x1", x(0)).attr("x2", x(0)).attr("y1", T).attr("y2", H - B);
+  svg.append("line").attr("x1", x(base)).attr("x2", x(base)).attr("y1", T).attr("y2", H - B).style("stroke", "var(--ink-2)").style("stroke-dasharray", "3 3");
+  rows.forEach((r, i) => {
+    const yc = T + i * rh + rh / 2;
+    svg.append("text").attr("class", "rowlab").attr("x", L - 8).attr("y", yc).attr("dy", "0.35em").attr("text-anchor", "end").text(r.label);
+    const x0 = x(r.lo), x1 = x(r.hi);
+    svg.append("rect").attr("x", x0).attr("y", yc - 7).attr("width", Math.max(2, x1 - x0)).attr("height", 14).attr("rx", 2).style("fill", "var(--s1)").style("fill-opacity", 0.75);
+    svg.append("path").attr("d", d3.symbol(d3.symbolDiamond, 52)()).attr("transform", `translate(${x(base)},${yc})`).style("fill", "var(--ink)").style("stroke", "var(--surface)");
+    svg.append("rect").attr("x", 0).attr("y", yc - rh / 2).attr("width", W).attr("height", rh).style("fill", "transparent")
+      .on("pointermove", ev => showTip(ev, `<b>${esc(r.label)}</b><br>low ${fmtS(r.lo)}: ${esc(r.lov)}<br>high ${fmtS(r.hi)}: ${esc(r.hiv)}<br>scenario ${fmtS(base)}`)).on("pointerleave", hideTip);
+  });
+}
 /* ---------- methods to verify: CA share (H5) and the retail method (A21) ---------- */
 function pVerify(el) {
   const RR = "postprocessing/retail_rate_module";
@@ -1965,7 +2297,16 @@ function pVerify(el) {
 }
 
 /* ---------- 15 decisions ---------- */
-let DB = null, USER = null, ME = { owner: false, id: null, ready: false }, DEC = {}, DBERR = null, DRAFT = {};
+let DB = null, USER = null, ME = { owner: false, id: null, ready: false }, DEC = {}, DBERR = null, DRAFT = {}, DECLOADED = false, DECIDED_OPEN = false;
+// An item is open until it has a record; an item with sub-choices stays open while any sub-choice is blank.
+const decOpen = (d, rec) => !rec || (!!d.sub && d.sub.some(([k]) => !rec.sub?.[k]));
+function decChoiceText(d, rec) {
+  if (!rec) return "–";
+  const parts = [];
+  if (d.options && rec.choice != null) parts.push((d.options.find(o => o[0] === rec.choice) || [0, rec.choice])[1]);
+  if (d.sub) d.sub.forEach(([k, lab]) => { if (rec.sub?.[k]) parts.push(`${lab}: ${rec.sub[k]}`); });
+  return parts.join("; ") || "–";
+}
 const DECISIONS = () => {
   const ast = TORDER.map(t => { const es = C.entries[t]["A|lump|T|none|auctioned"] || []; const e = es.find(x => x[0] === "taxpayers" && x[1] === "allowances: state programmes"); return e ? e[2][1] : null; }).filter(v => v != null);
   const rps = C.c3.filter(r => r.rate === "2.0%");
@@ -1987,10 +2328,10 @@ const DECISIONS = () => {
       options: [["unassigned", "Leave it unassigned", "Report it as a named residual, as now."], ["sellers", "Give it to the selling generators", "The holder and seller of the REC keeps its scarcity value."],
         ["network", "Give it to transmission owners", "Treat it like congestion rent; clearest for bundled RECs."], ["split", "Split it", "Bundled RECs to transmission, unbundled RECs to the seller."]] },
     { id: "d5-variants", title: "Which variants to report (D5)", who: "Ethan, Wesley and coauthors", def: null,
-      ctx: `Every open accounting choice is computed. The authors choose which ones the paper reports as primary and which as sensitivities. The <a href="#variants">Variant sensitivity</a> page shows how far each choice moves the views.`,
-      sub: [["mcpf", "MCPF", ["1", "1.25", "1.33", "report all three"]], ["horizon", "Horizon", ["A", "B", "both, side by side"]], ["phi", "Foreign share φ", ["0", "0.067", "0.42", "report the range"]],
+      ctx: `<b>In short: this item chooses which accounting variant the paper reports first. All ten parts were decided: five on 2026-11-03 and the rest on 2026-12-02 (Ethan). The recorded note gives the nuance that the option labels miss.</b> The choice changes no computation. Every variant stays computed and on this page as a sensitivity until the paper phase (Ethan's note 4, 2026-11-03). The table below explains the parts decided on 2026-12-02 and how far each moves the two views. The horizon moves the views far more than the others. The heatmaps after it show every key, the chosen ones included.`,
+      sub: [["mcpf", "MCPF", ["1 headline; 1.25 and 1.4 as sensitivities", "report all three side by side", "other (note)"]], ["horizon", "Horizon", ["A", "B", "both, side by side", "both: A to 2050 and B as a range over post-2050 paths (A24); the headline is judged after the tail review"]], ["phi", "Foreign share φ", ["all three as sensitivities: 0, direct, direct + portfolio (decide the headline after outside advice)", "direct headline; 0 and direct + portfolio as sensitivities", "direct + portfolio headline; 0 and direct as sensitivities", "other (note)"]], ["phi_direct", "Source of the direct shares", ["IRS foreign-controlled corporations, net worth (utilities 0.160, mining 0.237, tax year 2023)", "IRS foreign-controlled corporations, net income (utilities, mining; profits on the same basis; sector level; swings by year)", "IRS foreign-controlled corporations, assets (utilities 0.11–0.13, mining 0.23; steadier; a stock, not profits)", "BEA affiliate employment by industry of sales (utilities 0.130, oil and gas extraction 0.054, 2022; jobs, not profits)", "other (note)"]],
         ["basis", "Carbon value", ["global EPA 2023 2.0%", "global, with domestic as sensitivity", "domestic EPA 2019", "all five"]], ["health", "Health model", ["AP2 · ACS", "report the six-model range", "other (note)"]],
-        ["funding", "Funding case", ["T", "R", "both"]], ["support", "Support form", ["lump", "rental", "both"]], ["allow_nat", "National allowances", ["free", "auctioned", "both"]], ["allow_state", "State allowances", ["free", "auctioned", "both", "actual policy (item 13)"]]] },
+        ["funding", "Funding case", ["T", "R", "both"]], ["support", "Support form", ["lump", "rental", "both"]], ["allow_nat", "National allowances", ["free", "auctioned", "both", "auctioned headline; free as a sensitivity (likely SI; main text states the difference)"]], ["allow_state", "State allowances", ["free", "auctioned", "both", "actual policy (item 13)", "actual policy (item 13) headline; free and auctioned as sensitivities"]]] },
     { id: "d3-runs", title: "Design of RUN-1 (D3)", who: "Ethan", def: null,
       ctx: `RUN-1 continues the six P50 samples to 2055 with the mandate still growing at its 2041–2050 pace (<a href="#newruns">New runs</a>). Ethan sets the samples and what counts as evidence. RUN-2 (pause and resume) was dropped by Ethan and the coauthors on 2026-11-03. RUN-1 adds an output key for exports to Canada in the stress slices, to size the capacity part of export payments (A11). Record the design in the note.`,
       options: [["agreed", "Design agreed (see note)", ""], ["revise", "Needs more work", ""], ["drop", "Do not run them", ""]] },
@@ -2116,28 +2457,86 @@ async function initCaps() {
   try { DB = await window.claude.use("db"); } catch (e) { DB = null; }
   ME.ready = true;
   if (DB) {
-    DB.collection("decisions").onSnapshot(snap => { DEC = {}; snap.docs.forEach(d => { DEC[d.id] = d.data(); }); if (CUR && CUR.id === "decisions") rerender(); },
+    DB.collection("decisions").onSnapshot(snap => { DEC = {}; snap.docs.forEach(d => { DEC[d.id] = d.data(); }); DECLOADED = true; if (CUR && (CUR.id === "decisions" || CUR.id === "overview")) rerender(); },
       err => { DBERR = err.code; if (CUR && CUR.id === "decisions") rerender(); });
   }
   if (CUR && CUR.id === "decisions") rerender();
 }
+function fillNames(root, ids) {
+  if (USER && ids.filter(Boolean).length) USER.profiles(ids.filter(Boolean)).then(ps => {
+    root.querySelectorAll("[data-uid]").forEach(s => { const p = ps[s.dataset.uid]; if (p) s.textContent = "by " + (p.name || "the owner"); });
+  });
+}
+function pScope(el) {
+  header(el, "Write", "Outline reference: where each result could go",
+    "This page lists each results page with the three draft scopes that decision item 24 offered. Ethan dropped item 24 on 2026-12-02: the outline, due 2026-12-04, settles what goes where. Every result stays computed, and the SI (supplementary information) can hold all of it.");
+  const M = "main text", X = "SI";
+  const rows = [
+      ["Stage 1: winners and losers, the two views, emissions", "stage1", M, M, M],
+      ["Markets and technologies: market share and value of other technologies", "markets", `${M} (one figure)`, `${M} (one figure)`, M],
+      ["Retail rates beside the wholesale gain", "retail", M, M, M],
+      ["Variant sensitivity: how far the accounting choices move the views", "variants", `${M} (one figure)`, `${M} (one figure)`, M],
+      ["Stage 2a: other cost samples", "stage2a", X, `${M} (shared figure)`, M],
+      ["Stage 2b: market conditions", "stage2b", X, `${M} (shared figure)`, M],
+      ["Stage 2c: national CO2 cap", "stage2c", X, `${M} (shared figure)`, M],
+      ["Stage 2d: credit runs", "stage2d", X, `${M} (shared figure)`, M],
+      ["Hourly value structure (part of Markets)", "markets", X, X, M],
+      ["Census divisions", "cendiv", X, X, M],
+      ["RUN-1 to 2055", "run1", X, X, M],
+      ["RUN-3: runs without the REC double count", "rps", X, X, M],
+      ["Closure checks and baselines", "closure", X, X, X],
+    ];
+  el.append(table([{ h: "Results page", k: r => `<a href="#${r[1]}">${esc(r[0])}</a>`, html: true }, { h: "Short", k: 2 }, { h: "Medium", k: 3 }, { h: "Full", k: 4 }], rows,
+    { cap: "Where each results page of this review goes under each scope. “SI” means a supplementary figure or table with a short note; nothing is dropped. Methods detail goes to the SI under every scope." }));
+  el.append(h("h2", {}, "The three scopes"));
+  el.append(h("ul", {},
+    h("li", { html: "<b>Short.</b> Stage 1 in the main text, everything else in the SI. Main text: the six P50 runs; winners and losers, the two views, emissions, one figure on the market share and value of other technologies, retail beside wholesale, and one figure of how far the accounting choices move the views. About 5 main figures." }),
+    h("li", { html: "<b>Medium.</b> Short, plus one main figure with the ranges over the cost samples (2a), the market conditions (2b), the CO2 cap (2c) and the credit runs (2d). Each stage gets a paragraph. About 6 main figures." }),
+    h("li", { html: "<b>Full.</b> Every results page in the main text: each stage, census divisions, hourly value, RUN-1 and RUN-3 get their own section. The 2026-11-30 plan judged this too long for the 60-hour writing budget and the 2026-12-22 draft date." })));
+  el.append(h("p", { class: "note", html: "Ethan's focal point (2026-10-28) names consumers, taxpayers, developers, emissions, system cost, other technologies' market share and value deflation; every scope keeps those in the main text. Item 5 (decided 2026-12-02) sets which variants are headlines and which are sensitivities." }));
+}
 function pDecisions(el) {
   header(el, "Decide", "Decisions",
-    "These items are open. Each card gives the context, the options and who decides. Where a choice changes existing results, the card has a figure of how much. Ethan records one decision per item during the meeting. The recorded choice then shows on the card for every viewer.");
+    "Each card gives the context, the options and who decides. Where a choice changes existing results, the card has a figure of how much. Open items come first. Recorded items follow in a table, and their full cards are folded away below it. Item numbers never change, because notes and other pages refer to them. Ethan records each decision on its card, and the recorded choice then shows for every viewer.");
   const canWrite = !!DB && ME.owner;
   if (!ME.ready) el.append(h("p", { class: "note" }, "Connecting to the decision record…"));
   else if (!DB) el.append(h("div", { class: "banner" }, "The decision record is not available in this view. The cards show the options only. Open the page on claude.ai to see or record decisions."));
   else if (!ME.owner) el.append(h("p", { class: "note" }, "Only the page owner records decisions. You see the recorded choices."));
   if (DBERR) el.append(h("div", { class: "banner" }, "The decision record stopped updating (" + DBERR + "). Reload the page."));
   const ids = [];
-  DECISIONS().forEach((d, i) => {
-    const rec = DEC[d.id];
-    const dr = DRAFT[d.id] || (DRAFT[d.id] = { choice: rec?.choice ?? d.def, sub: { ...(rec?.sub || {}) }, note: rec?.note || "", editing: !rec });
-    const card = h("div", { class: "dcard" + (rec ? " recorded" : "") });
-    el.append(card);   // in the DOM before its figures are drawn, so the charts can measure their width
-    card.append(h("div", { class: "dhead" }, h("h2", {}, `${i + 1}. ${d.title}`),
+  const all = DECISIONS().map((d, i) => ({ d, n: i + 1, rec: DEC[d.id] }));
+  // Until the record has loaded, every item looks open, so show the cards in their own order.
+  if (!DECLOADED) { all.forEach(x => decCard(el, x, canWrite, ids)); fillNames(el, ids); return; }
+  const open = all.filter(x => decOpen(x.d, x.rec)), done = all.filter(x => !decOpen(x.d, x.rec));
+  el.append(h("div", { class: "panel" }, h("h2", {}, "In short"),
+    h("p", { html: open.length
+      ? `<b>${open.length} open, ${done.length} recorded.</b> Open: ${open.map(x => `item ${x.n} (${esc(x.d.title)})`).join("; ")}.`
+      : `<b>No item is open.</b> All ${done.length} items are recorded.` })));
+  el.append(h("h2", {}, "Open"));
+  if (!open.length) el.append(h("p", { class: "note" }, "No item is open."));
+  open.forEach(x => decCard(el, x, canWrite, ids));
+  el.append(h("h2", {}, "Recorded"));
+  el.append(table([{ h: "Item", k: "n", num: true }, { h: "Decision", k: r => r.d.title }, { h: "Recorded choice", k: r => decChoiceText(r.d, r.rec) },
+    { h: "Date", k: r => r.rec?.at ? r.rec.at.slice(0, 10) : "–" },
+    { h: "Note", k: r => { const s = r.rec?.note || ""; return s.length > 180 ? s.slice(0, 177) + "…" : s; } }], done,
+    { cap: "The full text of each note is on its card. To change a recorded decision, open the cards below and use “Change this decision”." }));
+  const det = h("details", {}, h("summary", {}, `Show the full cards of the ${done.length} recorded items`));
+  const body = h("div", { style: "display:flex;flex-direction:column;gap:22px;margin-top:12px" });
+  det.append(body); det.open = DECIDED_OPEN; el.append(det);
+  const fill = () => { if (body.childElementCount) return; const ids2 = []; done.forEach(x => decCard(body, x, canWrite, ids2)); fillNames(body, ids2); };
+  det.addEventListener("toggle", () => { DECIDED_OPEN = det.open; if (det.open) fill(); });
+  if (det.open) fill();
+  fillNames(el, ids);
+}
+function decCard(parent, { d, n, rec }, canWrite, ids) {
+    const isOpen = decOpen(d, rec), partial = !!rec && isOpen;
+    const dr = DRAFT[d.id] || (DRAFT[d.id] = { choice: rec?.choice ?? d.def, sub: { ...(rec?.sub || {}) }, note: rec?.note || "", editing: isOpen });
+    const card = h("div", { class: "dcard" + (isOpen ? "" : " recorded") });
+    parent.append(card);   // in the DOM before its figures are drawn, so the charts can measure their width
+    card.append(h("div", { class: "dhead" }, h("h2", {}, `${n}. ${d.title}`),
       h("div", { class: "dmeta" }, h("span", { class: "pill wait" }, "decides: " + d.who), d.raised ? h("span", { class: "pill wait" }, "raised by Claude") : null,
-        rec ? h("span", { class: "pill done" }, "recorded") : h("span", { class: "pill open" }, "open"))));
+        !isOpen ? h("span", { class: "pill done" }, "recorded") : partial ? h("span", { class: "pill open" }, "partly recorded") : h("span", { class: "pill open" }, "open"))));
+    if (partial) card.append(h("p", { class: "note" }, `Partly recorded on ${rec.at ? rec.at.slice(0, 10) : "an earlier date"}. The parts already chosen are filled in below; the blank parts are open. Recording the card again saves every part and the note.`));
     card.append(h("p", { html: d.ctx }));
     if (DFIG[d.id]) DFIG[d.id](card); else card.append(h("p", { class: "note" }, NOFIG));
     if (rec && !(canWrite && dr.editing)) {
@@ -2175,13 +2574,9 @@ function pDecisions(el) {
           } catch (e) { btn.disabled = false; msg.textContent = e.code === "invalid_argument" ? "You cannot record decisions on this page." : "Not saved (" + (e.code || e.message) + "). Try again."; }
         } }, rec ? "Record the new decision" : "Record decision");
         card.append(h("div", { class: "ctrl" }, h("label", { for: "note-" + d.id }, "Note"), ta), h("div", { class: "dactions" }, btn,
-          rec ? h("button", { onclick: () => { dr.editing = false; rerender(); } }, "Cancel") : null, msg));
+          rec && !partial ? h("button", { onclick: () => { dr.editing = false; rerender(); } }, "Cancel") : null, msg));
       }
     }
-  });
-  if (USER && ids.filter(Boolean).length) USER.profiles(ids.filter(Boolean)).then(ps => {
-    el.querySelectorAll("[data-uid]").forEach(s => { const p = ps[s.dataset.uid]; if (p) s.textContent = "by " + (p.name || "the owner"); });
-  });
 }
 
 /* ---------- 14 observations, glossary ---------- */
@@ -2209,7 +2604,7 @@ function pGlossary(el) {
     ["Horizon A, B", "A counts 2026–2050 and spreads lumps over 30 payments. B counts lumps whole and holds 2050 flows flat to 2080."],
     ["ITC", "Investment tax credit: a federal credit paid as a share of a plant's capital cost."],
     ["Mandate run", "A run in which ReEDS must build SMRs to a target fleet each year. The shadow price of that requirement gives the required support."],
-    ["MCPF", "Marginal cost of public funds: the cost to the economy of raising one dollar of tax. Values 1, 1.25 (OMB A-94) and 1.33."],
+    ["MCPF", "Marginal cost of public funds: the cost to the economy of raising one dollar of tax. Values 1, 1.25 (OMB A-94) and 1.4 (applied IRA studies)."],
     ["P05 … P95", "The SMR cost sample at that percentile of paper 1's cost distribution. P50 is the median sample."],
     ["φ (phi)", "The foreign-owned share of domestic profits. Values 0, 0.067 and 0.42 are economy-wide proxies, not power-sector data."],
     ["Π (Pi)", "The change in profit of all owner groups, gas producers and the network."],

@@ -41,8 +41,16 @@ RATES = {"1.5%": 0.015, "2.0%": 0.02, "2.5%": 0.025, "3%": 0.03, "7%": 0.07, "5.
 # carbon-value basis -> (rate key paired with it, protocol §9 item 6)
 SCC_PAIRS = {"global EPA2023 1.5%": "1.5%", "global EPA2023 2.0%": "2.0%", "global EPA2023 2.5%": "2.5%",
              "domestic EPA2019 3%": "3%", "domestic EPA2019 7%": "7%"}
-MCPF = [1.0, 1.25, 1.33]
-PHI = [0.0, 0.067, 0.42]
+MCPF = [1.0, 1.25, 1.4]                 # 2026-12-02 (Ethan): 1 headline; 1.25 (OMB A-94) and 1.4 (applied IRA studies)
+# (power-side share, gas-producer share). Uniform variants use one share for both. The sector variant
+# (Ethan, 2026-12-02) = direct ownership: net worth of foreign-controlled domestic corporations (one foreign
+# person owns 50%+ of the voting stock; IRS SOI FCDC Table 2, TY2023, col. 5) / net worth of all active
+# corporations (IRS SOI Publication 16 Table 5.1, TY2023, "Net worth, total"). Power-plant owners and the
+# network = utilities 133,102 / 831,146 = 0.160; gas producers = mining 148,399 / 626,905 = 0.237. Same tax
+# returns on both sides; sector level only. Replaces the BEA value-added shares (0.086 / 0.036), which BEA says
+# compare only in aggregate. Computed by Claude from the IRS workbooks 2026-12-02. ``phi`` keeps the power-side
+# share so it stays numeric.
+PHI = [(0.0, 0.0), (0.067, 0.067), (0.42, 0.42), (0.16, 0.237)]
 HEALTH = [f"{m} {c}" for m in ("AP2", "EASIUR", "InMAP") for c in ("ACS", "H6C")]
 GHG = ["CO2", "CH4", "N2O"]
 # allowance variants (protocol §9 item 1; amendments A14-A15). "none" = no programme has a price in run or baseline
@@ -449,8 +457,9 @@ def annual(df: pd.DataFrame, horizon: str, crf: float) -> pd.DataFrame:
 
 
 def pv(arr, horizon: str, rate: float) -> float:
-    """Present value to 2026 in 2025 $B of an annual 2004 $ array on the horizon's years."""
-    yrs = Y_A if horizon == "A" else Y_B
+    """Present value to 2026 in 2025 $B of an annual 2004 $ array on the horizon's years. The years run from
+    2026 for as many years as ``arr`` has, so the tail horizons of notebook 30 (protocol A24) use it too."""
+    yrs = 2026 + np.arange(len(np.asarray(arr)))
     return float((np.asarray(arr) / (1.0 + rate) ** (yrs - 2026)).sum()) * TO2025_FROM_2004 / 1e9
 
 
@@ -539,11 +548,11 @@ def market_checks(ma, mb) -> pd.DataFrame:
     return pd.concat(rows, ignore_index=True)
 
 
-def gain_tables(out: dict, mandate: bool) -> pd.DataFrame:
+def gain_tables(out: dict, mandate: bool, horizons=("A", "B")) -> pd.DataFrame:
     """Actor entries as annual gains with the support and its funding attached (horizon, support form,
     funding case). Long table: horizon, support_form, funding, actor, entry, year, Value (2004 $)."""
     rows = []
-    for h in ("A", "B"):
+    for h in horizons:
         ann = out[h]
         yrs = ann.columns
         forms = {"lump": ann.loc[("support", "lump")].values, "rental": ann.loc[("support", "rental")].values}
@@ -574,9 +583,14 @@ def gain_tables(out: dict, mandate: bool) -> pd.DataFrame:
 VIEW1_ACTORS = ("electricity consumers", "non-power gas consumers", "taxpayers")
 
 
-def views(out: dict, mandate: bool) -> pd.DataFrame:
-    """Both resident views and check C3 for every variant (protocol §5), as PVs in 2025 $B."""
-    G = gain_tables(out, mandate)
+def views(out: dict, mandate: bool, horizons=("A", "B"), bases=None, health=None, mcpf=None, phi=None) -> pd.DataFrame:
+    """Both resident views and check C3 for every variant (protocol §5), as PVs in 2025 $B. The optional
+    arguments restrict the variant keys (notebook 30's tail sweep); by default every key is computed."""
+    bases = SCC_PAIRS if bases is None else {b: SCC_PAIRS[b] for b in bases}
+    health = HEALTH if health is None else health
+    mcpf = MCPF if mcpf is None else mcpf
+    phi = PHI if phi is None else phi
+    G = gain_tables(out, mandate, horizons)
     res = []
     for (h, form, fund, an, ast), g in G.groupby(["horizon", "support_form", "funding",
                                                   "allowance_national", "allowance_state"]):
@@ -592,32 +606,35 @@ def views(out: dict, mandate: bool) -> pd.DataFrame:
         tax_gain = tab[(actor == "taxpayers") & ~state_rec].sum().values
         v1_money = tab[is_v1].sum().values
         pi = tab[is_pi].sum().values
+        pi_gas = tab[actor == "gas producers"].sum().values
+        pi_power = pi - pi_gas
         sc_res = ann.loc[("system", "resource cost: capital")].values + ann.loc[("system", "resource cost: operating")].values
         foreign = tab[actor.str.startswith("foreign")].sum().values          # gains outside the US (amendments A10, A11)
-        for basis, rk in SCC_PAIRS.items():
+        for basis, rk in bases.items():
             r = RATES[rk]
             ghg = ann.loc[("environment", f"GHG: {basis}")].values
-            for hv in HEALTH:
+            for hv in health:
                 env = ghg + ann.loc[("environment", f"health: {hv}")].values
-                for m in MCPF:
+                for m in mcpf:
                     dw = (m - 1.0) * tax_gain
                     v1 = v1_money + dw + env
-                    for phi in PHI:
-                        v2 = sc_res + dw + env - foreign - phi * pi
-                        c3 = v2 - v1 - (1.0 - phi) * pi
+                    for phi_p, phi_gas in phi:
+                        phipi = phi_p * pi_power + phi_gas * pi_gas
+                        v2 = sc_res + dw + env - foreign - phipi
+                        c3 = v2 - v1 - (pi - phipi)
                         res.append(dict(horizon=h, support_form=form, funding=fund, allowance_national=an,
                                         allowance_state=ast, scc_basis=basis, rate=rk,
-                                        health_model=hv, mcpf=m, phi=phi,
-                                        view1=pv(v1, h, r), view2=pv(v2, h, r), profits_domestic=pv((1 - phi) * pi, h, r),
+                                        health_model=hv, mcpf=m, phi=phi_p, phi_gas=phi_gas,
+                                        view1=pv(v1, h, r), view2=pv(v2, h, r), profits_domestic=pv(pi - phipi, h, r), profits_gas=pv(pi_gas, h, r),
                                         deadweight=pv(dw, h, r), env_ghg=pv(ghg, h, r), env_health=pv(env - ghg, h, r),
                                         minus_d_resource_cost=pv(sc_res, h, r), foreign_gain=pv(foreign, h, r),
                                         C3_residual=pv(c3, h, r)))
     return pd.DataFrame(res)
 
 
-def actor_pvs(out: dict, mandate: bool) -> pd.DataFrame:
+def actor_pvs(out: dict, mandate: bool, horizons=("A", "B")) -> pd.DataFrame:
     """Every actor entry as a PV at every rate (2025 $B), per horizon, support form and funding case."""
-    G = gain_tables(out, mandate)
+    G = gain_tables(out, mandate, horizons)
     rows = []
     for (h, form, fund, an, ast, a, e), g in G.groupby(["horizon", "support_form", "funding", "allowance_national",
                                                         "allowance_state", "actor", "entry"]):
